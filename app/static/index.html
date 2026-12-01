@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Semantic-RAG PDF Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .citation-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 6px;
+      margin: 0 2px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border-radius: 9999px;
+      background-color: #dbeafe;
+      color: #1d4ed8;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .citation-pill:hover {
+      background-color: #2563eb;
+      color: #ffffff;
+    }
+    .citation-highlight {
+      ring: 2px;
+      box-shadow: 0 0 0 2px #2563eb;
+      background-color: #eff6ff;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-sm">
+          R
+        </div>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight text-white">Semantic-RAG PDF Assistant</h1>
+          <p class="text-xs text-slate-400">Grounded, citation-backed PDF Q&amp;A via Google GenAI</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="healthBadge" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          Checking API...
+        </span>
+        <a href="/docs" target="_blank" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          Swagger Docs
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left Sidebar: Upload & Indexed Documents -->
+    <aside class="lg:col-span-4 space-y-5">
+      <!-- Upload Card -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">Upload PDF</h2>
+        <label
+          id="dropZone"
+          for="pdfInput"
+          class="flex flex-col items-center justify-center border-2 border-dashed border-slate-700 hover:border-blue-500 rounded-xl p-6 text-center cursor-pointer transition bg-slate-950/50"
+        >
+          <svg class="w-8 h-8 text-blue-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+          </svg>
+          <span class="text-sm font-medium text-slate-200">Click or drop a PDF file</span>
+          <span class="text-xs text-slate-500 mt-1">Text-based PDFs up to 50 MB</span>
+          <input id="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" />
+        </label>
+        <div id="uploadStatus" class="text-xs hidden rounded-lg px-3 py-2"></div>
+      </section>
+
+      <!-- Document Library -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">
+            Indexed PDFs (<span id="docCount">0</span>)
+          </h2>
+          <button id="refreshDocsBtn" class="text-xs text-blue-400 hover:text-blue-300">Refresh</button>
+        </div>
+        <p class="text-xs text-slate-500">Select documents to filter retrieval scope (none checked = search all).</p>
+        <div id="documentsList" class="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+          <div class="text-xs text-slate-500 py-4 text-center">No PDFs indexed yet.</div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Panel: Chat & Citations -->
+    <section class="lg:col-span-8 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-[600px]">
+      <!-- Controls Bar -->
+      <div class="border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-slate-900/90">
+        <div class="flex items-center gap-3 text-xs">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="chatMode" value="conversational" checked class="accent-blue-500" />
+            <span>Multi-turn Chat</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="chatMode" value="stream" class="accent-blue-500" />
+            <span>SSE Stream</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="chatMode" value="ask" class="accent-blue-500" />
+            <span>Single-turn</span>
+          </label>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span id="sessionLabel" class="text-slate-400 font-mono hidden sm:inline"></span>
+          <button id="newSessionBtn" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+            New Session
+          </button>
+        </div>
+      </div>
+
+      <!-- Messages Feed -->
+      <div id="chatMessages" class="flex-1 p-5 space-y-5 overflow-y-auto max-h-[540px]">
+        <div class="text-center text-slate-400 text-sm py-12 space-y-2">
+          <p class="font-medium text-slate-300">Upload a PDF on the left and ask a question below.</p>
+          <p class="text-xs text-slate-500">Answers are strictly grounded in retrieved chunks with clickable page citations.</p>
+        </div>
+      </div>
+
+      <!-- Prompt Input -->
+      <form id="chatForm" class="border-t border-slate-800 p-4 bg-slate-950/60 flex gap-3">
+        <input
+          id="questionInput"
+          type="text"
+          placeholder="Ask a question about your uploaded PDFs..."
+          class="flex-1 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:outline-none px-4 py-2.5 text-sm text-white placeholder-slate-500"
+          required
+        />
+        <button
+          id="askBtn"
+          type="submit"
+          class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm font-medium text-white transition"
+        >
+          Ask
+        </button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Chunk Inspector Modal -->
+  <div id="inspectModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-3xl w-full max-h-[82vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <h3 id="inspectTitle" class="font-semibold text-sm text-white">Document Chunks</h3>
+        <button id="closeInspectBtn" class="text-slate-400 hover:text-white text-sm">Close</button>
+      </div>
+      <div id="inspectBody" class="p-5 overflow-y-auto space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      sessionId: crypto.randomUUID(),
+      selectedDocIds: new Set(),
+      busy: false,
+    };
+
+    const el = {
+      healthBadge: document.getElementById("healthBadge"),
+      pdfInput: document.getElementById("pdfInput"),
+      dropZone: document.getElementById("dropZone"),
+      uploadStatus: document.getElementById("uploadStatus"),
+      documentsList: document.getElementById("documentsList"),
+      docCount: document.getElementById("docCount"),
+      refreshDocsBtn: document.getElementById("refreshDocsBtn"),
+      chatMessages: document.getElementById("chatMessages"),
+      chatForm: document.getElementById("chatForm"),
+      questionInput: document.getElementById("questionInput"),
+      askBtn: document.getElementById("askBtn"),
+      sessionLabel: document.getElementById("sessionLabel"),
+      newSessionBtn: document.getElementById("newSessionBtn"),
+      inspectModal: document.getElementById("inspectModal"),
+      inspectTitle: document.getElementById("inspectTitle"),
+      inspectBody: document.getElementById("inspectBody"),
+      closeInspectBtn: document.getElementById("closeInspectBtn"),
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateSessionLabel() {
+      el.sessionLabel.textContent = `Session: ${state.sessionId.slice(0, 8)}...`;
+    }
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/v1/health");
+        const data = await res.json();
+        const ok = data.status === "ok";
+        el.healthBadge.className = ok
+          ? "px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700"
+          : "px-2.5 py-1 rounded-full bg-amber-950 text-amber-300 border border-amber-700";
+        el.healthBadge.textContent = `${data.generation_model} • ${data.vector_store_backend} • ${data.indexed_chunks} chunks`;
+      } catch {
+        el.healthBadge.textContent = "API Unreachable";
+      }
+    }
+
+    async function loadDocuments() {
+      const res = await fetch("/api/v1/documents");
+      const data = await res.json();
+      el.docCount.textContent = data.total;
+      if (!data.documents.length) {
+        el.documentsList.innerHTML = '<div class="text-xs text-slate-500 py-4 text-center">No PDFs indexed yet.</div>';
+        return;
+      }
+
+      el.documentsList.innerHTML = data.documents.map((doc) => {
+        const checked = state.selectedDocIds.has(doc.document_id) ? "checked" : "";
+        return `
+          <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+            <div class="flex items-start gap-2">
+              <input type="checkbox" ${checked} onchange="toggleDocFilter('${doc.document_id}', this.checked)" class="mt-1 accent-blue-500" />
+              <div class="min-w-0 flex-1">
+                <p class="text-xs font-medium text-slate-200 truncate" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</p>
+                <p class="text-[11px] text-slate-500">${doc.page_count} pages • ${doc.chunk_count} chunks</p>
+              </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 text-[11px]">
+              <button onclick="inspectDocument('${doc.document_id}')" class="text-blue-400 hover:text-blue-300">Inspect</button>
+              <button onclick="deleteDocument('${doc.document_id}')" class="text-rose-400 hover:text-rose-300">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.toggleDocFilter = (docId, isChecked) => {
+      if (isChecked) state.selectedDocIds.add(docId);
+      else state.selectedDocIds.delete(docId);
+    };
+
+    window.inspectDocument = async (docId) => {
+      const res = await fetch(`/api/v1/documents/${docId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      el.inspectTitle.textContent = `${data.document.filename} (${data.chunks.length} chunks)`;
+      el.inspectBody.innerHTML = data.chunks.map((c) => `
+        <div class="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
+          <div class="flex justify-between text-slate-400 font-mono">
+            <span>Page ${c.page_number}${c.section_heading ? " • " + escapeHtml(c.section_heading) : ""}</span>
+            <span>~${c.token_estimate} tokens</span>
+          </div>
+          <p class="text-slate-200 whitespace-pre-wrap leading-relaxed">${escapeHtml(c.text)}</p>
+        </div>
+      `).join("");
+      el.inspectModal.classList.remove("hidden");
+      el.inspectModal.classList.add("flex");
+    };
+
+    window.deleteDocument = async (docId) => {
+      await fetch(`/api/v1/documents/${docId}`, { method: "DELETE" });
+      state.selectedDocIds.delete(docId);
+      await Promise.all([loadDocuments(), loadHealth()]);
+    };
+
+    el.closeInspectBtn.addEventListener("click", () => {
+      el.inspectModal.classList.add("hidden");
+      el.inspectModal.classList.remove("flex");
+    });
+
+    async function uploadFile(file) {
+      if (!file) return;
+      el.uploadStatus.className = "text-xs rounded-lg px-3 py-2 bg-blue-950/60 text-blue-300 border border-blue-800";
+      el.uploadStatus.textContent = `Processing & embedding "${file.name}"...`;
+      el.uploadStatus.classList.remove("hidden");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const res = await fetch("/api/v1/documents/upload", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error?.message || "Upload failed");
+        }
+        el.uploadStatus.className = "text-xs rounded-lg px-3 py-2 bg-emerald-950/60 text-emerald-300 border border-emerald-800";
+        el.uploadStatus.textContent = `Indexed "${data.filename}" (${data.page_count} pages, ${data.chunk_count} chunks).`;
+        await Promise.all([loadDocuments(), loadHealth()]);
+      } catch (err) {
+        el.uploadStatus.className = "text-xs rounded-lg px-3 py-2 bg-rose-950/60 text-rose-300 border border-rose-800";
+        el.uploadStatus.textContent = err.message;
+      }
+    }
+
+    el.pdfInput.addEventListener("change", (e) => uploadFile(e.target.files[0]));
+    el.dropZone.addEventListener("dragover", (e) => { e.preventDefault(); el.dropZone.classList.add("border-blue-500"); });
+    el.dropZone.addEventListener("dragleave", () => el.dropZone.classList.remove("border-blue-500"));
+    el.dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove("border-blue-500");
+      if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+    });
+
+    function clearWelcome() {
+      if (el.chatMessages.querySelector(".text-center")) {
+        el.chatMessages.innerHTML = "";
+      }
+    }
+
+    function appendUserBubble(text) {
+      clearWelcome();
+      const div = document.createElement("div");
+      div.className = "flex justify-end";
+      div.innerHTML = `<div class="max-w-[82%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-4 py-2.5 text-sm leading-relaxed">${escapeHtml(text)}</div>`;
+      el.chatMessages.appendChild(div);
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    }
+
+    function formatAnswerWithCitations(answerText, msgPrefix) {
+      const escaped = escapeHtml(answerText);
+      return escaped.replace(/\[(\d+)\]/g, (_, num) =>
+        `<button type="button" class="citation-pill" onclick="focusCitation('${msgPrefix}-cite-${num}')">[${num}]</button>`
+      );
+    }
+
+    window.focusCitation = (elementId) => {
+      document.querySelectorAll(".citation-highlight").forEach((node) => node.classList.remove("citation-highlight"));
+      const target = document.getElementById(elementId);
+      if (target) {
+        target.classList.add("citation-highlight");
+        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    };
+
+    function createAssistantContainer() {
+      const msgPrefix = "msg-" + Math.random().toString(36).slice(2, 9);
+      const wrapper = document.createElement("div");
+      wrapper.className = "space-y-2.5";
+      wrapper.innerHTML = `
+        <div class="rounded-2xl rounded-bl-sm bg-slate-950 border border-slate-800 p-4 space-y-3">
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <span class="font-semibold text-blue-400">Assistant</span>
+            <span class="meta-badge">Thinking...</span>
+          </div>
+          <div class="answer-body text-sm text-slate-100 leading-relaxed whitespace-pre-wrap"></div>
+          <div class="citations-box hidden pt-2 border-t border-slate-800 space-y-2"></div>
+          <div class="followups-box hidden pt-2 flex flex-wrap gap-2"></div>
+        </div>
+      `;
+      el.chatMessages.appendChild(wrapper);
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+      return { wrapper, msgPrefix };
+    }
+
+    function renderAssistantResult(container, msgPrefix, data) {
+      const meta = container.querySelector(".meta-badge");
+      const body = container.querySelector(".answer-body");
+      const citesBox = container.querySelector(".citations-box");
+      const followupsBox = container.querySelector(".followups-box");
+
+      const groundedLabel = data.is_grounded
+        ? `<span class="text-emerald-400">Grounded (${escapeHtml(data.confidence)})</span>`
+        : `<span class="text-amber-400">Insufficient Context</span>`;
+      meta.innerHTML = `${groundedLabel} • ${data.latency_ms ?? "-"} ms`;
+
+      body.innerHTML = formatAnswerWithCitations(data.answer || "", msgPrefix);
+
+      if (data.citations && data.citations.length) {
+        citesBox.classList.remove("hidden");
+        citesBox.innerHTML = `<p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Sources</p>` +
+          data.citations.map((c) => `
+            <div id="${msgPrefix}-cite-${c.citation_id}" class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-1 transition">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                <span class="font-semibold text-blue-400">[${c.citation_id}] ${escapeHtml(c.filename)} — Page ${c.page_number}</span>
+                <span class="text-[11px] text-slate-500">score: ${Number(c.relevance_score).toFixed(3)}</span>
+              </div>
+              ${c.section_heading ? `<div class="text-[11px] text-slate-400">Section: ${escapeHtml(c.section_heading)}</div>` : ""}
+              <p class="text-slate-300 italic">"${escapeHtml(c.excerpt)}"</p>
+            </div>
+          `).join("");
+      }
+
+      followupsBox.innerHTML = "";
+      followupsBox.classList.add("hidden");
+      if (data.follow_up_questions && data.follow_up_questions.length) {
+        followupsBox.classList.remove("hidden");
+        data.follow_up_questions.forEach((q) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "text-left text-xs px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition";
+          btn.textContent = q;
+          btn.addEventListener("click", () => window.askSuggested(q));
+          followupsBox.appendChild(btn);
+        });
+      }
+      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+    }
+
+    window.askSuggested = (q) => {
+      el.questionInput.value = q;
+      el.chatForm.dispatchEvent(new Event("submit"));
+    };
+
+    el.chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (state.busy) return;
+      const question = el.questionInput.value.trim();
+      if (!question) return;
+
+      const mode = document.querySelector('input[name="chatMode"]:checked').value;
+      const docIds = state.selectedDocIds.size ? Array.from(state.selectedDocIds) : null;
+
+      el.questionInput.value = "";
+      state.busy = true;
+      el.askBtn.disabled = true;
+
+      appendUserBubble(question);
+      const { wrapper, msgPrefix } = createAssistantContainer();
+
+      try {
+        if (mode === "stream") {
+          const res = await fetch("/api/v1/chat/stream", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: state.sessionId, question, document_ids: docIds }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData?.error?.message || `Streaming request failed (${res.status})`);
+          }
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let accumulated = "";
+          const bodyEl = wrapper.querySelector(".answer-body");
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split("\n\n");
+            buffer = frames.pop() || "";
+
+            for (const frame of frames) {
+              const eventMatch = frame.match(/^event:\s*(.+)$/m);
+              const dataMatch = frame.match(/^data:\s*(.+)$/m);
+              if (!eventMatch || !dataMatch) continue;
+              const eventName = eventMatch[1].trim();
+              const payload = JSON.parse(dataMatch[1]);
+              if (eventName === "delta") {
+                accumulated += payload.text || "";
+                bodyEl.textContent = accumulated;
+                el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+              } else if (eventName === "final") {
+                renderAssistantResult(wrapper, msgPrefix, payload);
+              } else if (eventName === "error") {
+                bodyEl.textContent = payload.message || "Streaming error";
+              }
+            }
+          }
+        } else {
+          const endpoint = mode === "conversational" ? "/api/v1/chat/conversational" : "/api/v1/chat/ask";
+          const payload = mode === "conversational"
+            ? { session_id: state.sessionId, question, document_ids: docIds }
+            : { question, document_ids: docIds };
+
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error?.message || "Query failed");
+          if (data.session_id) {
+            state.sessionId = data.session_id;
+            updateSessionLabel();
+          }
+          renderAssistantResult(wrapper, msgPrefix, data);
+        }
+      } catch (err) {
+        wrapper.querySelector(".meta-badge").textContent = "Error";
+        wrapper.querySelector(".answer-body").textContent = err.message;
+      } finally {
+        state.busy = false;
+        el.askBtn.disabled = false;
+      }
+    });
+
+    el.newSessionBtn.addEventListener("click", async () => {
+      await fetch(`/api/v1/chat/sessions/${state.sessionId}`, { method: "DELETE" });
+      state.sessionId = crypto.randomUUID();
+      updateSessionLabel();
+      el.chatMessages.innerHTML = '<div class="text-center text-slate-400 text-sm py-12">Started a fresh conversation session.</div>';
+    });
+
+    el.refreshDocsBtn.addEventListener("click", loadDocuments);
+    updateSessionLabel();
+    loadHealth();
+    loadDocuments();
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Core Web Framework & Server
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+
+# Google GenAI SDK (Interactions API + Embeddings)
+google-genai==3.6.1
+
+# Configuration & Validation
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+
+# PDF Processing
+pymupdf==2.2
+
+# Vector Indexing & Math
+faiss-cpu==1.16.0
+numpy==2.5.5
+
+# HTTP Client & Testing
+httpx==0.29.0
+pytest==9.2.0
+pytest-asyncio==1.5.0

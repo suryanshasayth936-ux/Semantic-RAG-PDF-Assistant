@@ -1,0 +1,19 @@
+services:
+  rag-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: semantic-rag-pdf-assistant
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - LOG_FORMAT=json
+      - DATA_DIR=/app/data
+      - UPLOAD_DIR=/app/data/uploads
+      - VECTOR_STORE_DIR=/app/data/vector_store
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

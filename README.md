@@ -71,6 +71,16 @@ cp .env.example .env
 docker compose up --build
 ```
 
+### 3. Deploy on Render (No Docker Required)
+
+1. Create a **New Web Service** on Render connected to this GitHub repository (Language: **Python 3** — `.python-version` pins Python `3.12`).
+2. **Build Command:** `pip install -r requirements.txt`
+3. **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+4. **Health Check Path:** `/api/v1/health`
+5. **Environment Variables:**
+   - `GEMINI_API_KEY` = your Gemini API key
+   - `GEMINI_GENERATION_MODEL` = `gemini-4-hydrogen` (or `gemini-3.5-flash-lite` if needed during high-traffic periods)
+
 ---
 
 ## API Reference
